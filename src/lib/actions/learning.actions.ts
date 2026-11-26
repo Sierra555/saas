@@ -4,26 +4,70 @@ import {
 	CreateLearning,
 	GetAllLearnings,
 } from "@/app/types";
-import { auth } from "@clerk/nextjs/server";
-import { createSupabaseClient } from "../supabase";
+import {
+	createSupabaseClient,
+	explainSupabaseError,
+} from "../supabase";
+import { ensureCurrentUser } from "./user.actions";
+
+type OwnedRow = {
+	id?: unknown;
+	author?: unknown;
+};
+
+const asSearchText = (value?: string | string[]) => {
+	if (typeof value === "string") return value.trim();
+	if (Array.isArray(value) && typeof value[0] === "string") {
+		return value[0].trim();
+	}
+
+	return "";
+};
+
+const escapePostgrestValue = (value: string) =>
+	value.replace(/[,()%]/g, " ").trim();
+
+const belongsToUser = (row: unknown, userId: string) => {
+	if (!row || typeof row !== "object") return false;
+
+	const learning = row as OwnedRow;
+
+	return (
+		typeof learning.id === "string" &&
+		typeof learning.author === "string" &&
+		learning.author === userId
+	);
+};
 
 export const createLearning = async (
 	formData: CreateLearning
 ) => {
-	const { userId: author } = await auth();
+	const author = await ensureCurrentUser();
 	const supabase = createSupabaseClient();
 
 	const { data, error } = await supabase
 		.from("learnings")
-		.insert({ ...formData, author })
-		.select();
+		.insert({
+			name: formData.name,
+			subject: formData.subject,
+			topic: formData.topic,
+			voice: formData.voice,
+			style: formData.style,
+			duration: Number(formData.duration),
+			author,
+		})
+		.select()
+		.single();
 
-	if (error || !data)
+	if (error || !data) {
 		throw new Error(
-			error?.message || "Failed tp create a learning"
+			explainSupabaseError(
+				error?.message || "Failed to create a learning"
+			)
 		);
+	}
 
-	return data[0];
+	return data;
 };
 
 export const getAllLearnings = async ({
@@ -32,18 +76,24 @@ export const getAllLearnings = async ({
 	subject,
 	topic,
 }: GetAllLearnings) => {
+	const userId = await ensureCurrentUser();
 	const supabase = createSupabaseClient();
-	let query = supabase.from("learnings").select();
+	const subjectFilter = asSearchText(subject);
+	const topicFilter = escapePostgrestValue(asSearchText(topic));
 
-	if (subject && topic) {
-		query = query
-			.ilike("subject", `%${subject}%`)
-			.or(`topic.ilike.%${topic}%,name.ilike.%${topic}`);
-	} else if (subject) {
-		query = query.ilike("subject", `%${subject}%`);
-	} else if (topic) {
+	let query = supabase
+		.from("learnings")
+		.select()
+		.eq("author", userId)
+		.not("author", "is", null);
+
+	if (subjectFilter) {
+		query = query.ilike("subject", `%${subjectFilter}%`);
+	}
+
+	if (topicFilter) {
 		query = query.or(
-			`topic.ilike.%${topic}%,name.ilike.%${topic}`
+			`and(author.eq.${userId},topic.ilike.%${topicFilter}%),and(author.eq.${userId},name.ilike.%${topicFilter}%)`
 		);
 	}
 
@@ -53,69 +103,117 @@ export const getAllLearnings = async ({
 
 	if (error) throw new Error(error.message);
 
-	return learnings;
+	return (learnings ?? []).filter((row) =>
+		belongsToUser(row, userId)
+	);
 };
 
 export const getLearningById = async (id: string) => {
+	const userId = await ensureCurrentUser();
 	const supabase = createSupabaseClient();
 
 	const { data, error } = await supabase
 		.from("learnings")
 		.select()
-		.eq("id", id);
+		.eq("id", id)
+		.eq("author", userId)
+		.not("author", "is", null)
+		.maybeSingle();
 
-	if (error || !data)
+	if (error) {
 		throw new Error(
-			error?.message || "Failed tp create a learning"
+			error.message || "Failed to load learning"
 		);
+	}
 
-	return data[0];
+	return belongsToUser(data, userId) ? data : null;
 };
 
 export const addToSessionHistory = async (
 	learningId: string
 ) => {
-	const { userId } = await auth();
+	const userId = await ensureCurrentUser();
 	const supabase = createSupabaseClient();
+
+	const { data: learning, error: learningError } =
+		await supabase
+			.from("learnings")
+			.select("id, author")
+			.eq("id", learningId)
+			.eq("author", userId)
+			.maybeSingle();
+
+	if (learningError) throw new Error(learningError.message);
+	if (
+		!learning ||
+		typeof learning.id !== "string" ||
+		learning.author !== userId
+	) {
+		throw new Error("Learning not found");
+	}
+
 	const { data, error } = await supabase
 		.from("session_history")
 		.insert({
 			learning_id: learningId,
 			user_id: userId,
-		});
+		})
+		.select();
 
 	if (error) throw new Error(error.message);
 
 	return data;
 };
 
-export const getRecentSessions = async (limit = 10) => {
+export const getUserSessions = async (limit = 10) => {
+	const userId = await ensureCurrentUser();
 	const supabase = createSupabaseClient();
-	const { data, error } = await supabase
+
+	const { data: sessions, error } = await supabase
 		.from("session_history")
-		.select(`companions:learning_id (*)`)
+		.select("learning_id, user_id, created_at")
+		.eq("user_id", userId)
+		.not("user_id", "is", null)
 		.order("created_at", { ascending: false })
 		.limit(limit);
 
 	if (error) throw new Error(error.message);
+	if (!sessions?.length) return [];
 
-	return data.map(({ companions }) => companions);
+	const learningIds = [
+		...new Set(
+			sessions
+				.filter((session) => session.user_id === userId)
+				.map((session) => session.learning_id)
+				.filter(
+					(id): id is string => typeof id === "string" && id.length > 0
+				)
+		),
+	];
+
+	if (!learningIds.length) return [];
+
+	const { data: learnings, error: learningsError } =
+		await supabase
+			.from("learnings")
+			.select()
+			.eq("author", userId)
+			.not("author", "is", null)
+			.in("id", learningIds);
+
+	if (learningsError) throw new Error(learningsError.message);
+
+	const learningsById = new Map(
+		(learnings ?? [])
+			.filter((row) => belongsToUser(row, userId))
+			.map((row) => [row.id, row])
+	);
+
+	return sessions
+		.map((session) => learningsById.get(session.learning_id))
+		.filter((row) => belongsToUser(row, userId));
 };
 
-export const getUserSessions = async (
-	userId: string,
-	limit = 10
-  ) => {
-	const supabase = createSupabaseClient();
-  
-	const { data, error } = await supabase
-	  .from("session_history")
-	  .select(`companions:learning_id (*)`)
-	  .eq("user_id", userId)
-	  .order("created_at", { ascending: false })
-	  .limit(limit);
-  
-	if (error) throw new Error(error.message);
-  
-	return data.map(({ companions }) => companions);
-  };
+export const getRecentSessions = async (limit = 10) => {
+	return getUserSessions(limit);
+};

@@ -65,6 +65,7 @@ CLERK_SECRET_KEY=
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
 
 # Vapi
 NEXT_PUBLIC_VAPI_WEB_TOKEN=
@@ -74,6 +75,8 @@ SENTRY_AUTH_TOKEN=
 ```
 
 Fill in the values using your provider dashboards. Add any other environment variables required by your application.
+
+`SUPABASE_SERVICE_ROLE_KEY` is required for server actions (create lesson, session history). Copy it from Supabase → Project Settings → API → `service_role`. Never prefix it with `NEXT_PUBLIC_`. Restart the Next.js server after adding it.
 
 **Security:** Never commit `.env.local` or expose secret keys in client-side code.
 

@@ -7,22 +7,19 @@ import {
 	getUserSessions,
 } from "@/app/lib/actions/learning.actions";
 import { toCourseItem } from "@/app/lib/learning";
-import { consoleLoggingIntegration } from "@sentry/nextjs";
 
 const LearningPathPage = async () => {
 	const user = await currentUser();
 	if (!user) redirect("/sign-in");
 
 	const [sessionRaw, learningsRaw] = await Promise.all([
-		getUserSessions(user.id, 20),
+		getUserSessions(20),
 		getAllLearnings({ limit: 10 }),
 	]);
 
 	const history = sessionRaw
 		.map(toCourseItem)
 		.filter((item) => item !== null);
-
-	console.log(history, sessionRaw, learningsRaw);
 		
 	const startedIds = new Set(history.map((item) => item.id));
 	const upNext = learningsRaw

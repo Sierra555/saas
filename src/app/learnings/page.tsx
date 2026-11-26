@@ -41,13 +41,24 @@ const LearningsLibrary = async ({
 				</Suspense>
 			</section>
 			<section className="companions-grid">
-				{learnings.map((learning) => (
-					<LearningCard
-						key={learning.id}
-						{...learning}
-						color={getSubjectColor(learning.subject, "default") as string}
-					/>
-				))}
+				{learnings.length ? (
+					learnings.map((learning) => (
+						<LearningCard
+							key={learning.id}
+							{...learning}
+							color={
+								getSubjectColor(
+									learning.subject,
+									"default"
+								) as string
+							}
+						/>
+					))
+				) : (
+					<p className="text-sm text-muted-foreground">
+						No lessons yet. Create one to get started.
+					</p>
+				)}
 			</section>
 		</main>
 	);

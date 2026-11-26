@@ -10,6 +10,8 @@ const plusJakarta = Plus_Jakarta_Sans({
 	subsets: ["latin"],
 });
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
 	title: "Learnify",
 	description: "Real-time AI studying platform",

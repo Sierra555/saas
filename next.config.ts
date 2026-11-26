@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
 				images: {
 								remotePatterns: [{ hostname: "img.clerk.com" }],
 				},
+				experimental: {
+								agentUpgrade: "security",
+				},
 };
 
 export default withSentryConfig(nextConfig, {

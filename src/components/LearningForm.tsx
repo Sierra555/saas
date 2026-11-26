@@ -23,7 +23,7 @@ import {
 import { subjects } from "../constants";
 import { Textarea } from "./ui/textarea";
 import { createLearning } from "../lib/actions/learning.actions";
-import { redirect } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 
 const formSchema = z.object({
@@ -45,6 +45,7 @@ const formSchema = z.object({
 		.min(1, { message: "Duration is requried." }),
 });
 const CreateLearningForm = () => {
+	const router = useRouter();
 	const form = useForm<z.infer<typeof formSchema>>({
 		resolver: zodResolver(formSchema),
 		defaultValues: {
@@ -60,12 +61,22 @@ const CreateLearningForm = () => {
 	const handleOnSubmit = async (
 		values: z.infer<typeof formSchema>
 	) => {
-		const learning = await createLearning(values);
+		try {
+			const learning = await createLearning(values);
 
-		if (learning) {
-			redirect(`/learnings/${learning.id}`);
-		} else {
-			toast.error("Something went wrong, try again");
+			if (!learning?.id) {
+				toast.error("Something went wrong, try again");
+				return;
+			}
+
+			router.push(`/learnings/${learning.id}`);
+			router.refresh();
+		} catch (error) {
+			const message =
+				error instanceof Error
+					? error.message
+					: "Something went wrong, try again";
+			toast.error(message);
 		}
 	};
 	return (
@@ -213,7 +224,15 @@ const CreateLearningForm = () => {
 								<Input
 									type="number"
 									placeholder="15"
-									{...field}
+									name={field.name}
+									ref={field.ref}
+									value={field.value}
+									onBlur={field.onBlur}
+									onChange={(event) =>
+										field.onChange(
+											event.target.valueAsNumber
+										)
+									}
 									className="input"
 								/>
 							</FormControl>

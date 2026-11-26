@@ -17,7 +17,7 @@ export default async function Home() {
 	if (!user) redirect("/sign-in");
 
 	const [sessionRaw, learningsRaw] = await Promise.all([
-		getUserSessions(user.id, 20),
+		getUserSessions(20),
 		getAllLearnings({ limit: 10 }),
 	]);
 	const learnings = learningsRaw
@@ -35,8 +35,7 @@ export default async function Home() {
 
 	const featured = learnings.slice(0, 4);
 	const continueLearning =
-		learnings.find((item) => startedIds.includes(item.id)) ||
-		learnings[0] ||
+		learnings.find((item) => startedIds.includes(item.id)) ??
 		null;
 	const upcoming = learnings
 		.filter((item) => item.id !== continueLearning?.id)
@@ -60,13 +59,24 @@ export default async function Home() {
 							href="/learnings"
 						/>
 						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-							{featured.map((data) => (
-								<LearningCard
-									key={data.id}
-									{...data}
-									color={getSubjectColor(data.subject, "default") as string}
-								/>	
-							))}
+							{featured.length ? (
+								featured.map((data) => (
+									<LearningCard
+										key={data.id}
+										{...data}
+										color={
+											getSubjectColor(
+												data.subject,
+												"default"
+											) as string
+										}
+									/>
+								))
+							) : (
+								<p className="text-sm text-muted-foreground sm:col-span-2 2xl:col-span-4">
+									No lessons yet. Create one to get started.
+								</p>
+							)}
 						</div>
 					</section>
 
